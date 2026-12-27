@@ -1,0 +1,12 @@
+{
+    "type": "walle",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "walle",
+            "sdkconfig_append": [
+                "CONFIG_OLED_SSD1306_128X64=y"
+            ]
+        }
+    ]
+}
