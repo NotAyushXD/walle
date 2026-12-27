@@ -36,3 +36,30 @@ index ae0d435..a05cdef 100644
      prompt "OLED Type"
      default OLED_SSD1306_128X32
      help
+diff --git a/main/audio/engines/afe_audio_engine.cc b/main/audio/engines/afe_audio_engine.cc
+index e245876..23d2413 100644
+--- a/main/audio/engines/afe_audio_engine.cc
++++ b/main/audio/engines/afe_audio_engine.cc
+@@ -1,5 +1,6 @@
+ #include "afe_audio_engine.h"
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <cstring>
+ #include <string_view>
+@@ -170,7 +171,14 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
+             std::string_view remaining(words);
+             while (!remaining.empty()) {
+                 const auto end = remaining.find(';');
+-                const auto word = remaining.substr(0, end);
++                auto word = remaining.substr(0, end);
++                // English only: "Hi,Lily or Hi,<Chinese>" is reported as "Hi,Lily".
++                const auto alternative = word.find(" or ");
++                if (alternative != std::string_view::npos &&
++                    std::any_of(word.begin() + alternative, word.end(),
++                                [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
++                    word = word.substr(0, alternative);
++                }
+                 if (!word.empty()) {
+                     wake_words_.emplace_back(word);
+                 }

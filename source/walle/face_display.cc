@@ -1,6 +1,7 @@
 #include "face_display.h"
 
 #include "assets/lang_config.h"
+#include "config.h"
 
 #include <cstring>
 
@@ -15,6 +16,7 @@ namespace {
 constexpr uint32_t kFrameMs = 80;                 // ~12 frames per second
 constexpr uint32_t kSleepAfterMs = 5 * 60 * 1000;  // sleepy face after 5 idle minutes
 constexpr uint32_t kDemoStepMs = 2500;
+constexpr int kCaptionHeight = 16;
 // The monochrome LVGL port lights a pixel when its colour is dark.
 constexpr uint16_t kLit = 0x0000;
 constexpr uint16_t kOff = 0xFFFF;
@@ -59,6 +61,17 @@ void WalleFaceDisplay::SetupUI() {
     lv_obj_set_pos(canvas_, 0, 0);
     lv_obj_remove_flag(canvas_, LV_OBJ_FLAG_CLICKABLE);
 
+#if WALLE_CAPTIONS
+    caption_ = lv_label_create(lv_screen_active());
+    lv_obj_set_size(caption_, width_, kCaptionHeight);
+    lv_obj_set_pos(caption_, 0, height_ - kCaptionHeight);
+    lv_obj_set_style_text_align(caption_, LV_TEXT_ALIGN_CENTER, 0);
+    // About 40 pixels a second, so a sentence scrolls past while it is spoken.
+    lv_obj_set_style_anim_duration(caption_, lv_anim_speed_clamped(40, 300, 60000), 0);
+    lv_label_set_long_mode(caption_, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_label_set_text(caption_, "");
+#endif
+
     last_activity_ = Now();
     timer_ = lv_timer_create(OnTimer, kFrameMs, this);
     UpdateVisibility();
@@ -94,6 +107,9 @@ void WalleFaceDisplay::SetStatus(const char* status) {
     listening_ = strcmp(status, Lang::Strings::LISTENING) == 0;
     standby_ = strcmp(status, Lang::Strings::STANDBY) == 0;
     last_activity_ = Now();
+    if (standby_) {
+        SetCaption("");  // the conversation is over
+    }
     if (talking_ || listening_) {
         demo_pending_ = false;
         demo_index_ = -1;
@@ -111,6 +127,9 @@ void WalleFaceDisplay::SetChatMessage(const char* role, const char* content) {
         DisplayLockGuard lock(this);
         system_text_ = content != nullptr && content[0] != '\0';
         UpdateVisibility();
+    } else {
+        DisplayLockGuard lock(this);
+        SetCaption(content);
     }
 }
 
@@ -118,6 +137,22 @@ void WalleFaceDisplay::ClearChatMessages() {
     OledDisplay::ClearChatMessages();
     DisplayLockGuard lock(this);
     system_text_ = false;
+    SetCaption("");
+    UpdateVisibility();
+}
+
+void WalleFaceDisplay::SetCaption(const char* text) {
+    if (caption_ == nullptr) {
+        return;
+    }
+    std::string line = text != nullptr ? text : "";
+    for (char& ch : line) {
+        if (ch == '\n' || ch == '\r') {
+            ch = ' ';
+        }
+    }
+    captioned_ = !line.empty();
+    lv_label_set_text(caption_, line.c_str());
     UpdateVisibility();
 }
 
@@ -152,6 +187,35 @@ void WalleFaceDisplay::UpdateVisibility() {
         lv_obj_add_flag(canvas_, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(canvas_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (caption_ != nullptr) {
+        if (system_text_ || !captioned_) {
+            lv_obj_add_flag(caption_, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_remove_flag(caption_, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+// Scales the frame to three quarters, centred at the top, to free the caption line.
+void WalleFaceDisplay::ShrinkFace() {
+    constexpr int kWidth = walle::kFaceWidth * 3 / 4;
+    constexpr int kHeight = walle::kFaceHeight * 3 / 4;
+    constexpr int kLeft = (walle::kFaceWidth - kWidth) / 2;
+    static walle::FaceCanvas full;  // 8 KB, too big for the LVGL task stack
+    full = face_canvas_;
+    face_canvas_.Clear();
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            // Lit if any source pixel it covers is lit, so thin lines survive.
+            bool on = false;
+            for (int sy = y * 4 / 3; sy <= (y * 4 + 3) / 3; ++sy) {
+                for (int sx = x * 4 / 3; sx <= (x * 4 + 3) / 3; ++sx) {
+                    on = on || full.Get(sx, sy);
+                }
+            }
+            face_canvas_.Set(kLeft + x, y, on);
+        }
     }
 }
 
@@ -189,6 +253,9 @@ void WalleFaceDisplay::Tick() {
         state.face = emotion_;
     }
     walle::RenderFace(face_canvas_, state, now);
+    if (captioned_) {
+        ShrinkFace();
+    }
 
     // Only push a frame to the screen when a pixel actually changed.
     bool changed = false;

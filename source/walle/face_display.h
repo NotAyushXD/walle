@@ -30,9 +30,13 @@ private:
     static void OnTimer(lv_timer_t* timer);
     void Tick();
     void UpdateVisibility();
+    void SetCaption(const char* text);
+    void ShrinkFace();
     uint32_t Now() const;
 
     lv_obj_t* canvas_ = nullptr;
+    lv_obj_t* caption_ = nullptr;
+    bool captioned_ = false;  // a line of text is on screen under the face
     uint16_t* pixels_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     walle::FaceCanvas face_canvas_;

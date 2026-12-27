@@ -33,4 +33,8 @@
 // Cycle through every face once after boot (set to 0 to turn off).
 #define WALLE_FACE_DEMO_ON_BOOT 0
 
+// Show what is said as a scrolling line under a smaller face. Handy while there
+// is no speaker; set to 0 to keep the face full screen.
+#define WALLE_CAPTIONS 1
+
 #endif  // _BOARD_CONFIG_H_
